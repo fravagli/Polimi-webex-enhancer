@@ -121,7 +121,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     fill.style.background = "#10b981";
                 }
                 if (status) {
-                    status.innerHTML = `<span style="color:#10b981; font-weight:700;">✅ Lezione salvata in memoria (${res.sizeMB} MB)</span>`;
+                    status.replaceChildren();
+                    const span = document.createElement("span");
+                    span.style.color = "#10b981";
+                    span.style.fontWeight = "700";
+                    span.textContent = `✅ Lezione salvata in memoria (${res.sizeMB} MB)`;
+                    status.appendChild(span);
                 }
             }
         });
@@ -242,11 +247,28 @@ document.addEventListener("DOMContentLoaded", () => {
                     fill.style.background = "#10b981";
                 }
                 if (status) {
-                    status.innerHTML = `<span style="color:#10b981; font-weight:700;">✅ Buffer pronto per la visione offline!</span>`;
+                    status.replaceChildren();
+                    const span = document.createElement("span");
+                    span.style.color = "#10b981";
+                    span.style.fontWeight = "700";
+                    span.textContent = "✅ Buffer pronto per la visione offline!";
+                    status.appendChild(span);
                 }
             } else if (msg.status === "error") {
                 if (fill) fill.style.background = "#ef4444";
-                if (status) status.innerHTML = `<span style="color:#ef4444;">⚠️ ${msg.message || "Errore"}</span>`;
+                if (status) {
+
+                    status.replaceChildren();
+
+                    const span = document.createElement("span");
+
+                    span.style.color = "#ef4444";
+
+                    span.textContent = `⚠️ ${msg.message || "Errore"}`;
+
+                    status.appendChild(span);
+
+                }
             } else if (msg.status === "cancelled") {
                 if (status) status.innerText = "Download annullato.";
             }

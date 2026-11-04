@@ -122,7 +122,14 @@ async function initOfflinePlayer() {
             document.body.appendChild(hud);
         }
 
-        hud.innerHTML = `<span class="webex-helper-hud-icon">${icon}</span><span>${text}</span>`;
+        hud.replaceChildren();
+        const iconSpan = document.createElement("span");
+        iconSpan.className = "webex-helper-hud-icon";
+        iconSpan.textContent = icon;
+        const textSpan = document.createElement("span");
+        textSpan.textContent = text;
+        hud.appendChild(iconSpan);
+        hud.appendChild(textSpan);
         hud.classList.add("visible");
 
         clearTimeout(hudTimeout);
@@ -1488,7 +1495,7 @@ async function initOfflinePlayer() {
                 <div class="webex-notes-title-box">
                     <span style="font-size: 16px; filter: drop-shadow(0 0 6px #38bdf8);">📝</span>
                     <span class="webex-notes-title">Note & Commenti</span>
-                    <span class="webex-notes-badge" id="webex-notes-count-badge">${notes.length} note</span>
+                    <span class="webex-notes-badge" id="webex-notes-count-badge"></span>
                 </div>
                 <button class="webex-notes-close-btn" id="webex-notes-close" title="Chiudi">✕</button>
             </div>
@@ -1497,13 +1504,13 @@ async function initOfflinePlayer() {
             <div class="webex-notes-quick-add">
                 <textarea id="webex-notes-quick-input" placeholder="Scrivi una nota o appunto per il minuto corrente..."></textarea>
                 <div class="webex-notes-quick-add-footer">
-                    <span class="webex-notes-curtime-pill" id="webex-notes-time-pill">⏱️ ${curTimeStr}</span>
+                    <span class="webex-notes-curtime-pill" id="webex-notes-time-pill"></span>
                     <button class="webex-notes-add-btn" id="webex-notes-quick-btn">+ Salva Nota (Invio)</button>
                 </div>
             </div>
 
             <!-- Live Search Filter -->
-            <div class="webex-notes-search-box" id="webex-notes-search-container" style="${notes.length === 0 ? 'display: none;' : ''}">
+            <div class="webex-notes-search-box" id="webex-notes-search-container">
                 <span style="font-size: 12px; color: #94a3b8;">🔍</span>
                 <input type="text" class="webex-notes-search-input" id="webex-notes-search-input" placeholder="Filtra tra le note..." />
             </div>
@@ -1513,14 +1520,26 @@ async function initOfflinePlayer() {
 
             <!-- Footer Toolbar -->
             <div class="webex-notes-footer" id="webex-notes-footer-box">
-                <button class="webex-notes-footer-btn" id="webex-notes-export-btn" style="${notes.length === 0 ? 'display: none;' : ''}">
+                <button class="webex-notes-footer-btn" id="webex-notes-export-btn">
                     <span>📥 Esporta Notion / Markdown</span>
                 </button>
-                <button class="webex-notes-footer-btn danger" id="webex-notes-clear-btn" style="${notes.length === 0 ? 'display: none;' : ''}">
+                <button class="webex-notes-footer-btn danger" id="webex-notes-clear-btn">
                     <span>🗑️ Elimina tutte</span>
                 </button>
             </div>
         `;
+        const cntBadge = overlay.querySelector("#webex-notes-count-badge");
+        if (cntBadge) cntBadge.textContent = `${notes.length} note`;
+        const tPill = overlay.querySelector("#webex-notes-time-pill");
+        if (tPill) tPill.textContent = `⏱️ ${curTimeStr}`;
+        if (notes.length === 0) {
+            const sCont = overlay.querySelector("#webex-notes-search-container");
+            if (sCont) sCont.style.display = "none";
+            const expB = overlay.querySelector("#webex-notes-export-btn");
+            if (expB) expB.style.display = "none";
+            const clrB = overlay.querySelector("#webex-notes-clear-btn");
+            if (clrB) clrB.style.display = "none";
+        }
 
         const targetRoot = document.fullscreenElement || document.body;
         targetRoot.appendChild(overlay);
@@ -1588,29 +1607,59 @@ async function initOfflinePlayer() {
             clearBtn.style.display = "flex";
 
             if (filtered.length === 0) {
-                listContainer.innerHTML = `
-                    <div class="webex-notes-empty" style="padding: 24px 16px;">
-                        <span style="font-size: 20px;">🔍</span>
-                        <p style="margin: 8px 0 0 0; color: #94a3b8; font-size: 12px;">Nessuna nota corrisponde a "${escapeNoteHtml(filterText)}"</p>
-                    </div>
-                `;
+                listContainer.replaceChildren();
+                const emptyBox = document.createElement("div");
+                emptyBox.className = "webex-notes-empty";
+                emptyBox.style.padding = "24px 16px";
+                const emptyIcon = document.createElement("span");
+                emptyIcon.style.fontSize = "20px";
+                emptyIcon.textContent = "🔍";
+                const emptyMsg = document.createElement("p");
+                emptyMsg.style.cssText = "margin: 8px 0 0 0; color: #94a3b8; font-size: 12px;";
+                emptyMsg.textContent = `Nessuna nota corrisponde a "${filterText}"`;
+                emptyBox.appendChild(emptyIcon);
+                emptyBox.appendChild(emptyMsg);
+                listContainer.appendChild(emptyBox);
                 return;
             }
 
-            listContainer.innerHTML = filtered.map((n, idx) => {
+            listContainer.replaceChildren();
+            filtered.forEach((n) => {
                 const originalIdx = notes.indexOf(n);
-                return `
-                    <div class="webex-notes-card-item" data-time="${n.time}" data-idx="${originalIdx}" title="Clicca per saltare a questo punto della lezione">
-                        <div class="webex-notes-card-header">
-                            <span class="webex-notes-card-date">${n.date || 'Offline'}</span>
-                            <div class="webex-notes-card-actions">
-                                <button class="webex-notes-card-del-btn" data-idx="${originalIdx}" title="Elimina questa nota">🗑️</button>
-                            </div>
-                        </div>
-                        <div class="webex-notes-card-text">${escapeNoteHtml(n.text)}</div>
-                    </div>
-                `;
-            }).join("");
+                const card = document.createElement("div");
+                card.className = "webex-notes-card-item";
+                card.dataset.time = n.time;
+                card.dataset.idx = originalIdx;
+                card.title = "Clicca per saltare a questo punto della lezione";
+
+                const hdr = document.createElement("div");
+                hdr.className = "webex-notes-card-header";
+
+                const dateSp = document.createElement("span");
+                dateSp.className = "webex-notes-card-date";
+                dateSp.textContent = n.date || "Offline";
+
+                const acts = document.createElement("div");
+                acts.className = "webex-notes-card-actions";
+
+                const delB = document.createElement("button");
+                delB.className = "webex-notes-card-del-btn";
+                delB.dataset.idx = originalIdx;
+                delB.title = "Elimina questa nota";
+                delB.textContent = "🗑️";
+
+                acts.appendChild(delB);
+                hdr.appendChild(dateSp);
+                hdr.appendChild(acts);
+
+                const txtDiv = document.createElement("div");
+                txtDiv.className = "webex-notes-card-text";
+                txtDiv.textContent = n.text;
+
+                card.appendChild(hdr);
+                card.appendChild(txtDiv);
+                listContainer.appendChild(card);
+            });
 
             listContainer.querySelectorAll(".webex-notes-card-item").forEach(card => {
                 card.onclick = (e) => {
@@ -1762,10 +1811,13 @@ async function initOfflinePlayer() {
 
         listEls.forEach(listEl => {
             if (!listEl) return;
-            listEl.innerHTML = "";
+            listEl.replaceChildren();
 
             if (bms.length === 0) {
-                listEl.innerHTML = `<div style="color:#64748b; font-size:11px; text-align:center; padding:10px 0;">Nessun segnalibro aggiunto.</div>`;
+                const emptyDiv = document.createElement("div");
+                emptyDiv.style.cssText = "color:#64748b; font-size:11px; text-align:center; padding:10px 0;";
+                emptyDiv.textContent = "Nessun segnalibro aggiunto.";
+                listEl.appendChild(emptyDiv);
                 return;
             }
 
@@ -1773,10 +1825,18 @@ async function initOfflinePlayer() {
                 const item = document.createElement("div");
                 item.className = "webex-bm-item";
                 item.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:4px 6px; border-radius:6px; cursor:pointer;";
-                item.innerHTML = `
-                    <span style="color:#38bdf8; font-weight:700; font-size:11.5px;">⏱ ${b.formatted}</span>
-                    <button class="bm-del-btn" style="background:transparent; border:none; color:#ef4444; cursor:pointer; font-size:11px;">✕</button>
-                `;
+
+                const tSpan = document.createElement("span");
+                tSpan.style.cssText = "color:#38bdf8; font-weight:700; font-size:11.5px;";
+                tSpan.textContent = `⏱ ${b.formatted}`;
+
+                const delBtn = document.createElement("button");
+                delBtn.className = "bm-del-btn";
+                delBtn.style.cssText = "background:transparent; border:none; color:#ef4444; cursor:pointer; font-size:11px;";
+                delBtn.textContent = "✕";
+
+                item.appendChild(tSpan);
+                item.appendChild(delBtn);
 
                 item.onclick = (e) => {
                     if (e.target.classList.contains("bm-del-btn")) {
@@ -1806,7 +1866,7 @@ async function initOfflinePlayer() {
             playerContainer.appendChild(overlay);
         }
 
-        overlay.innerHTML = "";
+        overlay.replaceChildren();
         const dur = video.duration;
         if (!dur || isNaN(dur)) return;
 
@@ -2278,7 +2338,7 @@ async function initOfflinePlayer() {
             return;
         }
 
-        offlineSubtitlesList.innerHTML = "";
+        offlineSubtitlesList.replaceChildren();
         cuesToRender.forEach((cue) => {
             const row = document.createElement("div");
             row.className = "webex-transcript-cue";
@@ -2890,27 +2950,46 @@ async function initOfflinePlayer() {
             console.error("[WebexOffline] AI transcription error:", err);
             showHUD("Errore trascrizione: " + err.message, "❌");
             if (offlineSubtitlesList) {
-                offlineSubtitlesList.innerHTML = `
-                    <div class="webex-subtitles-empty">
-                        <div style="font-size: 28px; margin-bottom: 8px;">⚠️</div>
-                        <b style="color: #ef4444; font-size: 14px;">Trascrizione Non Riuscita</b>
-                        <p style="font-size: 12px; color: #94a3b8; margin: 8px 0 16px 0; line-height: 1.5;">
-                            ${err.message}
-                        </p>
-                        <div style="display: flex; gap: 8px; justify-content: center;">
-                            <button class="webex-subtitles-action-btn active" id="offline-btn-retry-ai" style="padding: 8px 16px;">
-                                <span>🔄 Riprova</span>
-                            </button>
-                            <button class="webex-subtitles-action-btn" id="offline-btn-key-ai" style="padding: 8px 16px;">
-                                <span>🔑 Modifica Chiave API</span>
-                            </button>
-                        </div>
-                    </div>
-                `;
-                const retryBtn = offlineSubtitlesList.querySelector("#offline-btn-retry-ai");
-                if (retryBtn) retryBtn.onclick = () => startOfflineAITranscription();
-                const keyBtn = offlineSubtitlesList.querySelector("#offline-btn-key-ai");
-                if (keyBtn) keyBtn.onclick = async () => {
+                offlineSubtitlesList.replaceChildren();
+                const errBox = document.createElement("div");
+                errBox.className = "webex-subtitles-empty";
+
+                const iconDiv = document.createElement("div");
+                iconDiv.style.cssText = "font-size: 28px; margin-bottom: 8px;";
+                iconDiv.textContent = "⚠️";
+
+                const titleB = document.createElement("b");
+                titleB.style.cssText = "color: #ef4444; font-size: 14px;";
+                titleB.textContent = "Trascrizione Non Riuscita";
+
+                const descP = document.createElement("p");
+                descP.style.cssText = "font-size: 12px; color: #94a3b8; margin: 8px 0 16px 0; line-height: 1.5;";
+                descP.textContent = String(err?.message || "Errore sconosciuto durante la trascrizione.");
+
+                const actDiv = document.createElement("div");
+                actDiv.style.cssText = "display: flex; gap: 8px; justify-content: center;";
+
+                const retryBtn = document.createElement("button");
+                retryBtn.className = "webex-subtitles-action-btn active";
+                retryBtn.id = "offline-btn-retry-ai";
+                retryBtn.style.padding = "8px 16px";
+                retryBtn.textContent = "🔄 Riprova";
+
+                const keyBtn = document.createElement("button");
+                keyBtn.className = "webex-subtitles-action-btn";
+                keyBtn.id = "offline-btn-key-ai";
+                keyBtn.style.padding = "8px 16px";
+                keyBtn.textContent = "🔑 Modifica Chiave API";
+
+                actDiv.appendChild(retryBtn);
+                actDiv.appendChild(keyBtn);
+                errBox.appendChild(iconDiv);
+                errBox.appendChild(titleB);
+                errBox.appendChild(descP);
+                errBox.appendChild(actDiv);
+                offlineSubtitlesList.appendChild(errBox);
+                retryBtn.onclick = () => startOfflineAITranscription();
+                keyBtn.onclick = async () => {
                     await AITranscriber.promptForGroqApiKey();
                     startOfflineAITranscription();
                 };
@@ -3255,7 +3334,11 @@ ${(c.text || "").trim()}
         const isFs = !!fsEl;
         if (btnFsTop) {
             btnFsTop.classList.toggle("active", isFs);
-            btnFsTop.innerHTML = isFs ? `<span>🗗</span> Finestra` : `<span>⛶</span> Schermo Intero`;
+            btnFsTop.replaceChildren();
+            const fsIcon = document.createElement("span");
+            fsIcon.textContent = isFs ? "🗗" : "⛶";
+            btnFsTop.appendChild(fsIcon);
+            btnFsTop.appendChild(document.createTextNode(isFs ? " Finestra" : " Schermo Intero"));
         }
         if (btnFsAction) {
             btnFsAction.classList.toggle("active", isFs);
@@ -3382,7 +3465,7 @@ ${(c.text || "").trim()}
 
     function renderTopLectureList(list) {
         if (!topLectureList) return;
-        topLectureList.innerHTML = "";
+        topLectureList.replaceChildren();
         
         let filtered = list || [];
         const q = (topLectureSearchInput && typeof topLectureSearchInput.value === "string" ? topLectureSearchInput.value : "").trim().toLowerCase();
@@ -3394,7 +3477,11 @@ ${(c.text || "").trim()}
         }
 
         if (filtered.length === 0) {
-            topLectureList.innerHTML = `<div style="text-align:center; color:#64748b; font-size:12px; padding:18px 10px;">Nessuna lezione trovata</div>`;
+            topLectureList.replaceChildren();
+            const emptyDiv = document.createElement("div");
+            emptyDiv.style.cssText = "text-align:center; color:#64748b; font-size:12px; padding:18px 10px;";
+            emptyDiv.textContent = "Nessuna lezione trovata";
+            topLectureList.appendChild(emptyDiv);
             return;
         }
 
@@ -3405,17 +3492,41 @@ ${(c.text || "").trim()}
             const sizeMB = Math.round((item.size || 0) / (1024 * 1024));
             const durStr = item.duration ? formatTime(item.duration) : "";
 
-            row.innerHTML = `
-                <div class="top-lecture-item-info">
-                    <div class="top-lecture-item-title">${item.title || item.id}</div>
-                    <div class="top-lecture-item-meta">
-                        ${item.folder ? `<span class="top-lecture-folder-badge">📁 ${item.folder}</span>` : ''}
-                        ${durStr ? `<span>⏱️ ${durStr}</span>` : ''}
-                        <span>📦 ${sizeMB} MB</span>
-                    </div>
-                </div>
-                ${isCur ? '<span style="color:#38bdf8; font-weight:800; font-size:13px; margin-left:6px;">✓</span>' : ''}
-            `;
+            const infoDiv = document.createElement("div");
+            infoDiv.className = "top-lecture-item-info";
+
+            const titleDiv = document.createElement("div");
+            titleDiv.className = "top-lecture-item-title";
+            titleDiv.textContent = item.title || item.id;
+
+            const metaDiv = document.createElement("div");
+            metaDiv.className = "top-lecture-item-meta";
+
+            if (item.folder) {
+                const folderSpan = document.createElement("span");
+                folderSpan.className = "top-lecture-folder-badge";
+                folderSpan.textContent = `📁 ${item.folder}`;
+                metaDiv.appendChild(folderSpan);
+            }
+            if (durStr) {
+                const durSpan = document.createElement("span");
+                durSpan.textContent = `⏱️ ${durStr}`;
+                metaDiv.appendChild(durSpan);
+            }
+            const sizeSpan = document.createElement("span");
+            sizeSpan.textContent = `📦 ${sizeMB} MB`;
+            metaDiv.appendChild(sizeSpan);
+
+            infoDiv.appendChild(titleDiv);
+            infoDiv.appendChild(metaDiv);
+            row.appendChild(infoDiv);
+
+            if (isCur) {
+                const checkSpan = document.createElement("span");
+                checkSpan.style.cssText = "color:#38bdf8; font-weight:800; font-size:13px; margin-left:6px;";
+                checkSpan.textContent = "✓";
+                row.appendChild(checkSpan);
+            }
 
             row.onclick = () => {
                 closeTopLectureDropdown();
@@ -4072,15 +4183,20 @@ ${(c.text || "").trim()}
         const folders = await WebexOfflineDB.getFolders();
         const allLectures = await WebexOfflineDB.listLectures();
 
-        folderListEl.innerHTML = "";
+        folderListEl.replaceChildren();
 
         // Special "All" Item
         const allItem = document.createElement("div");
         allItem.className = `webex-explorer-folder-item ${explorerCurrentFolder === "all" ? "active" : ""}`;
-        allItem.innerHTML = `
-            <span>📁 Tutte le lezioni</span>
-            <span style="font-size: 11px; opacity: 0.7;">${allLectures.length}</span>
-        `;
+        
+        const allTitleSpan = document.createElement("span");
+        allTitleSpan.textContent = "📁 Tutte le lezioni";
+        const allCountSpan = document.createElement("span");
+        allCountSpan.style.cssText = "font-size: 11px; opacity: 0.7;";
+        allCountSpan.textContent = String(allLectures.length);
+        allItem.appendChild(allTitleSpan);
+        allItem.appendChild(allCountSpan);
+
         allItem.onclick = () => {
             explorerCurrentFolder = "all";
             renderExplorerFolders();
@@ -4101,17 +4217,39 @@ ${(c.text || "").trim()}
                 item.style.paddingLeft = `${10 + depth * 14}px`;
             }
 
-            item.innerHTML = `
-                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; align-items:center; gap:5px;" title="${folder}">
-                    ${depth > 0 ? '<span style="opacity:0.5; font-size:10px;">↳</span>' : ''}
-                    <span>📁 ${baseName}</span>
-                </span>
-                <div class="folder-actions">
-                    <span style="font-size: 11px; opacity: 0.7;">${count}</span>
-                    <button class="add-subfolder-btn" title="Crea sottocartella in ${folder}">➕</button>
-                    <button class="del-folder-btn" title="Elimina cartella">✕</button>
-                </div>
-            `;
+            const titleSpan = document.createElement("span");
+            titleSpan.style.cssText = "overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; align-items:center; gap:5px;";
+            titleSpan.title = folder;
+            if (depth > 0) {
+                const arrSpan = document.createElement("span");
+                arrSpan.style.cssText = "opacity:0.5; font-size:10px;";
+                arrSpan.textContent = "↳";
+                titleSpan.appendChild(arrSpan);
+            }
+            const nameSpan = document.createElement("span");
+            nameSpan.textContent = `📁 ${baseName}`;
+            titleSpan.appendChild(nameSpan);
+
+            const actsDiv = document.createElement("div");
+            actsDiv.className = "folder-actions";
+            const cntSpan = document.createElement("span");
+            cntSpan.style.cssText = "font-size: 11px; opacity: 0.7;";
+            cntSpan.textContent = String(count);
+            const addBtn = document.createElement("button");
+            addBtn.className = "add-subfolder-btn";
+            addBtn.title = `Crea sottocartella in ${folder}`;
+            addBtn.textContent = "➕";
+            const delBtn = document.createElement("button");
+            delBtn.className = "del-folder-btn";
+            delBtn.title = "Elimina cartella";
+            delBtn.textContent = "✕";
+
+            actsDiv.appendChild(cntSpan);
+            actsDiv.appendChild(addBtn);
+            actsDiv.appendChild(delBtn);
+
+            item.appendChild(titleSpan);
+            item.appendChild(actsDiv);
 
             item.onclick = (e) => {
                 if (e.target.classList.contains("del-folder-btn")) {
@@ -4143,26 +4281,80 @@ ${(c.text || "").trim()}
         const formattedDate = new Date(item.date).toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' });
         const durationStr = item.duration ? formatTime(item.duration) : "--:--";
 
-        card.innerHTML = `
-            <div class="webex-explorer-card-info">
-                <div class="webex-explorer-card-title" title="${item.title || item.id}">${item.title || item.id}</div>
-                <div class="webex-explorer-card-meta">
-                    ${item.folder ? `<span class="webex-card-folder-badge" title="${item.folder}">📁 ${item.folder}</span>` : ''}
-                    <span>⏱️ ${durationStr}</span>
-                    <span>💾 ${sizeMB} MB</span>
-                    <span>📅 ${formattedDate}</span>
-                </div>
-            </div>
-            <div class="webex-explorer-card-actions">
-                <button class="webex-folder-pill-btn" type="button" title="Sposta o assegna cartella">
-                    📁 <span class="pill-name">${item.folder || "Nessuna cartella"}</span>
-                    <span class="pill-chevron">▼</span>
-                </button>
-                <button class="btn-top btn-play-card" style="padding: 4px 10px; background: #38bdf8; color: #0f172a; font-weight: 700;">▶ Play</button>
-                <button class="btn-top btn-export-card" title="Scarica copia MP4" style="padding: 4px 8px;">💾</button>
-                <button class="btn-top btn-del-card" title="Elimina lezione" style="padding: 4px 8px; color: #ef4444; border-color: rgba(239,68,68,0.3);">🗑️</button>
-            </div>
-        `;
+        const infoDiv = document.createElement("div");
+        infoDiv.className = "webex-explorer-card-info";
+
+        const titleDiv = document.createElement("div");
+        titleDiv.className = "webex-explorer-card-title";
+        titleDiv.title = item.title || item.id;
+        titleDiv.textContent = item.title || item.id;
+
+        const metaDiv = document.createElement("div");
+        metaDiv.className = "webex-explorer-card-meta";
+
+        if (item.folder) {
+            const badge = document.createElement("span");
+            badge.className = "webex-card-folder-badge";
+            badge.title = item.folder;
+            badge.textContent = `📁 ${item.folder}`;
+            metaDiv.appendChild(badge);
+        }
+
+        const durSpan = document.createElement("span");
+        durSpan.textContent = `⏱️ ${durationStr}`;
+        const sizeSpan = document.createElement("span");
+        sizeSpan.textContent = `💾 ${sizeMB} MB`;
+        const dateSpan = document.createElement("span");
+        dateSpan.textContent = `📅 ${formattedDate}`;
+
+        metaDiv.appendChild(durSpan);
+        metaDiv.appendChild(sizeSpan);
+        metaDiv.appendChild(dateSpan);
+        infoDiv.appendChild(titleDiv);
+        infoDiv.appendChild(metaDiv);
+
+        const actionsDiv = document.createElement("div");
+        actionsDiv.className = "webex-explorer-card-actions";
+
+        const pillBtn = document.createElement("button");
+        pillBtn.className = "webex-folder-pill-btn";
+        pillBtn.type = "button";
+        pillBtn.title = "Sposta o assegna cartella";
+        const pillIcon = document.createTextNode("📁 ");
+        const pillName = document.createElement("span");
+        pillName.className = "pill-name";
+        pillName.textContent = item.folder || "Nessuna cartella";
+        const pillChev = document.createElement("span");
+        pillChev.className = "pill-chevron";
+        pillChev.textContent = "▼";
+        pillBtn.appendChild(pillIcon);
+        pillBtn.appendChild(pillName);
+        pillBtn.appendChild(pillChev);
+
+        const playBtn = document.createElement("button");
+        playBtn.className = "btn-top btn-play-card";
+        playBtn.style.cssText = "padding: 4px 10px; background: #38bdf8; color: #0f172a; font-weight: 700;";
+        playBtn.textContent = "▶ Play";
+
+        const exportBtn = document.createElement("button");
+        exportBtn.className = "btn-top btn-export-card";
+        exportBtn.title = "Scarica copia MP4";
+        exportBtn.style.padding = "4px 8px";
+        exportBtn.textContent = "💾";
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "btn-top btn-del-card";
+        delBtn.title = "Elimina lezione";
+        delBtn.style.cssText = "padding: 4px 8px; color: #ef4444; border-color: rgba(239,68,68,0.3);";
+        delBtn.textContent = "🗑️";
+
+        actionsDiv.appendChild(pillBtn);
+        actionsDiv.appendChild(playBtn);
+        actionsDiv.appendChild(exportBtn);
+        actionsDiv.appendChild(delBtn);
+
+        card.appendChild(infoDiv);
+        card.appendChild(actionsDiv);
 
         const playAction = () => {
             closeFolderDropdownMenu();
@@ -4172,61 +4364,46 @@ ${(c.text || "").trim()}
 
         card.onclick = playAction;
 
-        const actionsBox = card.querySelector(".webex-explorer-card-actions");
-        if (actionsBox) {
-            actionsBox.addEventListener("click", (e) => e.stopPropagation());
-            actionsBox.addEventListener("mousedown", (e) => e.stopPropagation());
-            actionsBox.addEventListener("pointerdown", (e) => e.stopPropagation());
-        }
+        actionsDiv.addEventListener("click", (e) => e.stopPropagation());
+        actionsDiv.addEventListener("mousedown", (e) => e.stopPropagation());
+        actionsDiv.addEventListener("pointerdown", (e) => e.stopPropagation());
 
-        const playBtn = card.querySelector(".btn-play-card");
-        if (playBtn) {
-            playBtn.onclick = (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                playAction();
-            };
-        }
+        playBtn.onclick = (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            playAction();
+        };
 
-        const folderPill = card.querySelector(".webex-folder-pill-btn");
-        if (folderPill) {
-            folderPill.addEventListener("click", (e) => {
-                e.stopPropagation();
-                e.stopImmediatePropagation();
-                e.preventDefault();
-                openFolderDropdownMenu(folderPill, item);
-            });
-        }
+        pillBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            openFolderDropdownMenu(pillBtn, item);
+        });
 
-        const exportBtn = card.querySelector(".btn-export-card");
-        if (exportBtn) {
-            exportBtn.onclick = async (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                const data = await WebexOfflineDB.getLecture(item.id);
-                if (data && data.blob) {
-                    const url = URL.createObjectURL(data.blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${(item.title || item.id).replace(/[/\?%*:|"<>]/g, '_')}.mp4`;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                    URL.revokeObjectURL(url);
-                } else {
-                    showHUD("Impossibile esportare: file non presente in locale", "⚠️");
-                }
-            };
-        }
+        exportBtn.onclick = async (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            const data = await WebexOfflineDB.getLecture(item.id);
+            if (data && data.blob) {
+                const url = URL.createObjectURL(data.blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${(item.title || item.id).replace(/[/\?%*:|"<>]/g, '_')}.mp4`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+            } else {
+                showHUD("Impossibile esportare: file non presente in locale", "⚠️");
+            }
+        };
 
-        const delBtn = card.querySelector(".btn-del-card");
-        if (delBtn) {
-            delBtn.onclick = (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                doDeleteLecture(item.id);
-            };
-        }
+        delBtn.onclick = (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            doDeleteLecture(item.id);
+        };
 
         return card;
     }
@@ -4259,15 +4436,14 @@ ${(c.text || "").trim()}
             lectureCountBadge.innerText = filesToShow.length;
         }
 
-        fileListEl.innerHTML = "";
+        fileListEl.replaceChildren();
 
         if (filesToShow.length === 0) {
-            fileListEl.innerHTML = `
-                <div style="text-align: center; color: #64748b; font-size: 13px; padding: 40px 20px;">
-                    Nessuna lezione trovata ${explorerCurrentFolder !== "all" ? `nella cartella "${explorerCurrentFolder}"` : ""}.<br>
-                    Scarica le lezioni dal player Webex usando la Modalità Offline o sincronizza la cartella specchio del tuo computer.
-                </div>
-            `;
+            fileListEl.replaceChildren();
+            const emptyBox = document.createElement("div");
+            emptyBox.style.cssText = "text-align: center; color: #64748b; font-size: 13px; padding: 40px 20px;";
+            emptyBox.textContent = `Nessuna lezione trovata ${explorerCurrentFolder !== "all" ? `nella cartella "${explorerCurrentFolder}"` : ""}. Scarica le lezioni dal player Webex usando la Modalità Offline o sincronizza la cartella specchio del tuo computer.`;
+            fileListEl.appendChild(emptyBox);
             return;
         }
 
@@ -4344,42 +4520,71 @@ ${(c.text || "").trim()}
         });
 
         const curFolder = (item.folder && item.folder !== "Generale") ? item.folder : "";
+        dropdown.replaceChildren();
 
-        let itemsHtml = `
-            <div class="webex-dropdown-header">Sposta in cartella</div>
-            <div class="webex-dropdown-item ${!curFolder ? 'is-selected' : ''}" data-folder="">
-                <span>📁 Nessuna cartella (Tutte)</span>
-                ${!curFolder ? '<span class="check">✓</span>' : ''}
-            </div>
-        `;
+        const ddHdr = document.createElement("div");
+        ddHdr.className = "webex-dropdown-header";
+        ddHdr.textContent = "Sposta in cartella";
+        dropdown.appendChild(ddHdr);
+
+        const noneItem = document.createElement("div");
+        noneItem.className = `webex-dropdown-item ${!curFolder ? 'is-selected' : ''}`;
+        noneItem.dataset.folder = "";
+        const noneSpan = document.createElement("span");
+        noneSpan.textContent = "📁 Nessuna cartella (Tutte)";
+        noneItem.appendChild(noneSpan);
+        if (!curFolder) {
+            const chk = document.createElement("span");
+            chk.className = "check";
+            chk.textContent = "✓";
+            noneItem.appendChild(chk);
+        }
+        dropdown.appendChild(noneItem);
 
         allFolders.forEach(f => {
             const isSel = curFolder === f;
             const segments = f.split('/');
             const depth = segments.length - 1;
             const baseName = segments[segments.length - 1];
-            const indent = "&nbsp;".repeat(depth * 3);
             const prefix = depth > 0 ? "↳ " : "";
 
-            itemsHtml += `
-                <div class="webex-dropdown-item ${isSel ? 'is-selected' : ''}" data-folder="${f}">
-                    <span>${indent}${prefix}📁 ${baseName}</span>
-                    ${isSel ? '<span class="check">✓</span>' : ''}
-                </div>
-            `;
+            const fItem = document.createElement("div");
+            fItem.className = `webex-dropdown-item ${isSel ? 'is-selected' : ''}`;
+            fItem.dataset.folder = f;
+            if (depth > 0) fItem.style.paddingLeft = `${12 + depth * 12}px`;
+
+            const fSpan = document.createElement("span");
+            fSpan.textContent = `${prefix}📁 ${baseName}`;
+            fItem.appendChild(fSpan);
+
+            if (isSel) {
+                const chk = document.createElement("span");
+                chk.className = "check";
+                chk.textContent = "✓";
+                fItem.appendChild(chk);
+            }
+            dropdown.appendChild(fItem);
         });
 
-        itemsHtml += `
-            <div class="webex-dropdown-divider"></div>
-            <div class="webex-dropdown-item create-new" data-action="new">
-                <span>➕ Nuova cartella principale...</span>
-            </div>
-            <div class="webex-dropdown-item create-new" data-action="new-sub">
-                <span>➕ Nuova sottocartella...</span>
-            </div>
-        `;
+        const divider = document.createElement("div");
+        divider.className = "webex-dropdown-divider";
+        dropdown.appendChild(divider);
 
-        dropdown.innerHTML = itemsHtml;
+        const newMain = document.createElement("div");
+        newMain.className = "webex-dropdown-item create-new";
+        newMain.dataset.action = "new";
+        const newMainSpan = document.createElement("span");
+        newMainSpan.textContent = "➕ Nuova cartella principale...";
+        newMain.appendChild(newMainSpan);
+        dropdown.appendChild(newMain);
+
+        const newSub = document.createElement("div");
+        newSub.className = "webex-dropdown-item create-new";
+        newSub.dataset.action = "new-sub";
+        const newSubSpan = document.createElement("span");
+        newSubSpan.textContent = "➕ Nuova sottocartella...";
+        newSub.appendChild(newSubSpan);
+        dropdown.appendChild(newSub);
         document.body.appendChild(dropdown);
 
         const rect = pillBtn.getBoundingClientRect();
@@ -4450,7 +4655,11 @@ ${(c.text || "").trim()}
         renderTopLectureList(list);
 
         if (lectureDropdown) {
-            lectureDropdown.innerHTML = `<option value="">Seleziona lezione (${list.length})...</option>`;
+            lectureDropdown.replaceChildren();
+            const defOpt = document.createElement("option");
+            defOpt.value = "";
+            defOpt.textContent = `Seleziona lezione (${list.length})...`;
+            lectureDropdown.appendChild(defOpt);
             list.forEach(item => {
                 const opt = document.createElement("option");
                 opt.value = item.id;

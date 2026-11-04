@@ -1,9 +1,32 @@
+<div align="center">
+
 # 🛡️ PoliMi Webex Enhancer
-### *Strumenti avanzati per lo studio, trascrizione AI e visione offline delle lezioni*
+### *Strumenti avanzati per lo studio, trascrizione AI Whisper e visione offline delle lezioni*
 
-![PoliMi Webex Enhancer](images/logo_full.png)
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/polimi-webex-enhancer/clnnpniohjimgjljjpomnkbldbfoboho" target="_blank">
+    <img src="https://img.shields.io/badge/Chrome_Web_Store-Disponibile_Ora-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Disponibile su Chrome Web Store" height="36">
+  </a>
+  <a href="https://chromewebstore.google.com/detail/polimi-webex-enhancer/clnnpniohjimgjljjpomnkbldbfoboho" target="_blank">
+    <img src="https://img.shields.io/badge/Aggiungi_a_Chrome-Gratis-00E676?style=for-the-badge&logo=googlechrome&logoColor=black" alt="Aggiungi a Chrome" height="36">
+  </a>
+  <img src="https://img.shields.io/badge/Versione-2.0.12-38BDF8?style=for-the-badge" alt="Versione v2.0.12" height="36">
+  <img src="https://img.shields.io/badge/Manifest-V3-10B981?style=for-the-badge" alt="Manifest V3" height="36">
+  <img src="https://img.shields.io/badge/Licenza-GPL--3.0-a855f7?style=for-the-badge" alt="Licenza GPL-3.0" height="36">
+</p>
 
-Estensione per Google Chrome pensata specificamente per gli studenti del **Politecnico di Milano**. Aggiunge strumenti dedicati per seguire le lezioni registrate su **Cisco Webex**, permettendo lo studio intensivo, la trascrizione automatica dell'audio con intelligenza artificiale e la visione **completamente offline senza connessione internet**.
+---
+
+### 🚀 [👉 Clicca qui per installare gratuitamente dal Chrome Web Store 👈](https://chromewebstore.google.com/detail/polimi-webex-enhancer/clnnpniohjimgjljjpomnkbldbfoboho)
+*Basta 1 clic su **"Aggiungi"** • Nessun file ZIP o procedura manuale • Aggiornamenti automatici • 100% Verificato da Google*
+
+---
+
+[![PoliMi Webex Enhancer Showcase](images/preview.png)](https://chromewebstore.google.com/detail/polimi-webex-enhancer/clnnpniohjimgjljjpomnkbldbfoboho)
+
+</div>
+
+Estensione open-source per Google Chrome pensata specificamente per gli studenti del **Politecnico di Milano**. Aggiunge un set completo di strumenti dedicati per seguire le lezioni registrate su **Cisco Webex**, permettendo lo studio intensivo, la trascrizione automatica dell'audio con intelligenza artificiale Whisper, il filtraggio acustico neurale RNNoise e la visione **completamente offline senza connessione internet**.
 
 ---
 
@@ -56,7 +79,7 @@ Sotto al video viene posizionata una **Barra di Studio** modulare e personalizza
   * Pulsanti rapidi **−30s** e **+30s** posizionati subito accanto ai comandi standard del player.
   * Menu di velocità rapido (0.80x, 0.90x, 1.0x, 1.10x, 1.25x, 1.50x, 1.75x, 2.0x).
   * **Audio Boost fino al 300%**: Slider dedicato a tutta larghezza per amplificare il volume dei docenti registrati con microfono basso o distante.
-* **🤫 Salto Automatico dei Silenzi**:
+* **🤫 Salto Automatico dei Silenzi (<kbd>X</kbd>)**:
   * Algoritmo avanzato con 3 slider di precisione (velocità durante il silenzio fino a 3.5x, soglia di volume in decibel e tempo di riattacco).
   * Accelera automaticamente quando il professore scrive alla lavagna in silenzio e torna alla velocità normale non appena riprende a parlare, evitando di perdere l'inizio delle parole.
 * **🔍 Zoom e Pan della Lavagna (<kbd>Z</kbd>)**:
@@ -99,6 +122,7 @@ Sotto al video viene posizionata una **Barra di Studio** modulare e personalizza
 | <kbd>Esc</kbd> | Disattiva Zoom lavagna o cancella il Loop A-B |
 | <kbd>X</kbd> | Attiva / disattiva il salto automatico dei silenzi |
 | <kbd>N</kbd> | Aggiungi nuova nota con timestamp al minuto corrente |
+| <kbd>B</kbd> | Fissa segnalibro al minuto attuale |
 | <kbd>S</kbd> | Salva screenshot della slide negli appunti (incolla con Ctrl+V) |
 | <kbd>P</kbd> | Picture-in-Picture (finestra video fluttuante) |
 | <kbd>F</kbd> | Schermo intero (Fullscreen) |
@@ -108,14 +132,23 @@ Sotto al video viene posizionata una **Barra di Studio** modulare e personalizza
 
 ---
 
-## 💻 Installazione in Chrome
+## 💻 Come Installare
 
-1. Scarica o clona questa repository sul tuo computer.
+### ⚡ Metodo 1: Chrome Web Store (Consigliato • 1 Clic)
+1. Vai sulla pagina ufficiale dell'estensione: **[PoliMi Webex Enhancer su Chrome Web Store](https://chromewebstore.google.com/detail/polimi-webex-enhancer/clnnpniohjimgjljjpomnkbldbfoboho)**.
+2. Clicca sul pulsante blu **"Aggiungi"** (o *"Add to Chrome"*).
+3. Conferma cliccando su **"Aggiungi estensione"**.
+4. Fatto! L'estensione è attiva e pronta all'uso su ogni registrazione Webex del Politecnico di Milano, con aggiornamenti automatici a ogni nuova versione.
+
+---
+
+### 🛠️ Metodo 2: Installazione Manuale per Sviluppatori (da sorgente)
+Se desideri contribuire o testare modifiche locali al codice:
+1. Scarica o clona questa repository sul tuo computer (`git clone https://github.com/fravagli/Polimi-webex-enhancer.git`).
 2. Apri Google Chrome e inserisci nella barra degli indirizzi: `chrome://extensions/`
 3. Attiva l'opzione **"Modalità sviluppatore"** in alto a destra.
 4. Clicca sul pulsante **"Carica estensione non pacchettizzata"** in alto a sinistra.
-5. Seleziona la cartella contenente l'estensione.
-6. L'estensione **PoliMi Webex Enhancer** è ora attiva e pronta all'uso su ogni registrazione Webex del Politecnico di Milano!
+5. Seleziona la cartella `Webex_shortcut` contenente l'estensione.
 
 ---
 

@@ -829,7 +829,7 @@ const AITranscriber = (function () {
             if (keysArray.length === 0) keysArray.push({ name: "Chiave 1", key: "" });
 
             function renderKeys() {
-                keysContainer.innerHTML = "";
+                keysContainer.replaceChildren();
                 keysArray.forEach((obj, idx) => {
                     const row = document.createElement("div");
                     row.style.display = "flex";
@@ -873,7 +873,7 @@ const AITranscriber = (function () {
                     row.appendChild(keyInput);
 
                     const eyeBtn = document.createElement("button");
-                    eyeBtn.innerHTML = "👁️";
+                    eyeBtn.textContent = "👁️";
                     eyeBtn.style.background = "transparent";
                     eyeBtn.style.border = "none";
                     eyeBtn.style.color = "#94a3b8";
@@ -891,7 +891,7 @@ const AITranscriber = (function () {
                     row.appendChild(eyeBtn);
 
                     const testBtnSingle = document.createElement("button");
-                    testBtnSingle.innerHTML = "🧪 Test";
+                    testBtnSingle.textContent = "🧪 Test";
                     testBtnSingle.style.background = "rgba(56, 189, 248, 0.15)";
                     testBtnSingle.style.border = "1px solid rgba(56, 189, 248, 0.35)";
                     testBtnSingle.style.color = "#38bdf8";
@@ -904,16 +904,16 @@ const AITranscriber = (function () {
                         const k = obj.key.trim();
                         if(!k) { alert("Inserisci una chiave prima di testarla!"); return; }
                         testBtnSingle.disabled = true;
-                        testBtnSingle.innerHTML = "⏳...";
+                        testBtnSingle.textContent = "⏳...";
                         const res = await testGroqConnection(k);
                         testBtnSingle.disabled = false;
                         if(res.success) {
-                            testBtnSingle.innerHTML = "✅ OK";
+                            testBtnSingle.textContent = "✅ OK";
                             testBtnSingle.style.background = "rgba(16, 185, 129, 0.15)";
                             testBtnSingle.style.borderColor = "rgba(16, 185, 129, 0.4)";
                             testBtnSingle.style.color = "#34d399";
                         } else {
-                            testBtnSingle.innerHTML = "❌ Fallito";
+                            testBtnSingle.textContent = "❌ Fallito";
                             testBtnSingle.style.background = "rgba(239, 68, 68, 0.15)";
                             testBtnSingle.style.borderColor = "rgba(239, 68, 68, 0.4)";
                             testBtnSingle.style.color = "#ef4444";
@@ -923,7 +923,7 @@ const AITranscriber = (function () {
                     row.appendChild(testBtnSingle);
 
                     const delBtn = document.createElement("button");
-                    delBtn.innerHTML = "🗑️";
+                    delBtn.textContent = "🗑️";
                     delBtn.style.background = "transparent";
                     delBtn.style.border = "none";
                     delBtn.style.color = "#ef4444";
