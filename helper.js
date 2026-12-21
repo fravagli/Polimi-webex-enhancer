@@ -5,36 +5,118 @@
  */
 
 (function () {
-    // --- Autologger ---
-    if (window.location.hostname.includes("idbroker") || document.title.includes("Accedi - Webex") || document.title.includes("Sign In")) {
-        chrome.storage.local.get(['webex_student_email'], (result) => {
-            const studentEmail = result.webex_student_email;
-            if (!studentEmail) return;
+    // --- PoliMi Webex SSO Autofill (Event-Driven MutationObserver) ---
+    const SSO_LOGIN_SELECTORS = Object.freeze({
+        emailField: '#IDToken1',
+        confirmAction: '#IDButton2'
+    });
 
-            let attempts = 0;
-            const attemptLogin = setInterval(() => {
-                attempts++;
-                const emailInput = document.getElementById('IDToken1');
-                const submitBtn = document.getElementById('IDButton2');
-                if (emailInput && submitBtn) {
-                    clearInterval(attemptLogin);
-                    emailInput.value = studentEmail;
-                    emailInput.dispatchEvent(new Event('input', { bubbles: true }));
-                    emailInput.dispatchEvent(new Event('blur', { bubbles: true }));
-                    submitBtn.disabled = false;
-
-                    if (typeof window.processForm === 'function') {
-                        window.processForm();
-                    } else {
-                        submitBtn.click();
-                    }
-                } else if (attempts > 30) {
-                    clearInterval(attemptLogin);
-                }
-            }, 300);
-        });
-        // Non blocchiamo l'esecuzione per permettere ad altro di caricare, anche se su idbroker c'è poco altro.
+    function isWebexSsoPage() {
+        const host = (window.location.hostname || '').toLowerCase();
+        const pageTitle = document.title || '';
+        return (
+            host.includes('idbroker') ||
+            pageTitle.includes('Accedi - Webex') ||
+            pageTitle.includes('Sign In')
+        );
     }
+
+    function querySsoFormControls() {
+        const field = document.querySelector(SSO_LOGIN_SELECTORS.emailField);
+        const button = document.querySelector(SSO_LOGIN_SELECTORS.confirmAction);
+        return field && button ? { field, button } : null;
+    }
+
+    function waitForSsoFormControls(timeoutMs = 10000) {
+        const existing = querySsoFormControls();
+        if (existing) return Promise.resolve(existing);
+
+        return new Promise((resolve) => {
+            let settled = false;
+            let observer = null;
+            let timerId = null;
+
+            const finish = (controls) => {
+                if (settled) return;
+                settled = true;
+                if (observer) observer.disconnect();
+                if (timerId !== null) clearTimeout(timerId);
+                resolve(controls);
+            };
+
+            observer = new MutationObserver(() => {
+                const found = querySsoFormControls();
+                if (found) finish(found);
+            });
+
+            const root = document.documentElement || document.body;
+            if (root) {
+                observer.observe(root, { childList: true, subtree: true });
+            }
+
+            timerId = setTimeout(() => finish(null), timeoutMs);
+        });
+    }
+
+    function populateAndSubmitSso(field, button, address) {
+        const valueSetter = Object.getOwnPropertyDescriptor(
+            window.HTMLInputElement.prototype,
+            'value'
+        )?.set;
+
+        field.focus();
+        if (valueSetter) {
+            valueSetter.call(field, address);
+        } else {
+            field.value = address;
+        }
+
+        for (const eventName of ['input', 'change']) {
+            field.dispatchEvent(new Event(eventName, { bubbles: true }));
+        }
+        field.blur();
+
+        if (button.disabled) {
+            button.removeAttribute('disabled');
+            button.disabled = false;
+        }
+
+        if (
+            button.type === 'submit' &&
+            button.form &&
+            typeof button.form.requestSubmit === 'function'
+        ) {
+            button.form.requestSubmit(button);
+        } else {
+            button.click();
+        }
+    }
+
+    async function runWebexSsoAutofill() {
+        if (!isWebexSsoPage()) return;
+        if (window.__polimi_sso_autofill_started) return;
+        window.__polimi_sso_autofill_started = true;
+
+        try {
+            if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+            const stored = await chrome.storage.local.get('webex_student_email');
+            const savedAddress = typeof stored?.webex_student_email === 'string'
+                ? stored.webex_student_email.trim()
+                : '';
+            if (!savedAddress) return;
+
+            const controls = await waitForSsoFormControls(10000);
+            if (!controls) return;
+
+            populateAndSubmitSso(controls.field, controls.button, savedAddress);
+        } catch (err) {
+            if (!String(err?.message || err).includes('Extension context invalidated')) {
+                console.warn('[PoliMiEnhancer] SSO autofill skipped:', err);
+            }
+        }
+    }
+
+    runWebexSsoAutofill();
 
     // Only execute in top-level window, never inside iframes
     if (window.self !== window.top) return;
@@ -2027,6 +2109,7 @@ if (window.WebexOfflineDB) {
                     <input type="file" accept=".vtt,.srt,.sbv,.txt,.json" id="webex-subtitles-file-input" style="display: none;">
                 </label>
             </div>
+            <div id="webex-subtitles-api-warnings" style="display: none;"></div>
             <div class="webex-subtitles-list" id="webex-subtitles-cues-list">
                 <!-- Rendered dynamically -->
             </div>
@@ -2434,6 +2517,13 @@ if (window.WebexOfflineDB) {
         // AI Settings Button in Toolbar
         const btnAiSettings = subtitlesPanelEl.querySelector("#webex-subtitles-btn-ai-settings");
         if (btnAiSettings) btnAiSettings.onclick = async () => {
+            if (!isExtensionContextValid()) {
+                initSubtitlesUI();
+                if (!isSubtitlesPanelOpen) toggleSubtitlesPanel(true);
+                renderSubtitlesReloadRequiredState();
+                showHUD("Estensione aggiornata: ricarica la pagina Webex (F5)", "🔄");
+                return;
+            }
             if (typeof AITranscriber !== "undefined" && AITranscriber.promptForGroqApiKey) {
                 await AITranscriber.promptForGroqApiKey();
             }
@@ -2549,9 +2639,11 @@ if (window.WebexOfflineDB) {
         }
 
         listEl.replaceChildren();
-        cuesToRender.forEach((cue) => {
+        cuesToRender.forEach((cue, idx) => {
+            const canonicalIdx = filteredCues ? subtitlesCues.indexOf(cue) : idx;
             const row = document.createElement("div");
             row.className = "webex-transcript-cue";
+            row.dataset.cueIndex = String(canonicalIdx >= 0 ? canonicalIdx : idx);
             row.dataset.start = cue.start;
             row.dataset.end = cue.end;
 
@@ -2610,7 +2702,14 @@ if (window.WebexOfflineDB) {
     function updateSubtitlesHighlight(currentTime, forceScroll = false) {
         if (subtitlesCues.length === 0) return;
 
-        const newIdx = subtitlesCues.findIndex(c => currentTime >= c.start && currentTime <= c.end);
+        const newIdx = subtitlesCues.findIndex((c, i) => {
+            if (currentTime < c.start) return false;
+            const next = subtitlesCues[i + 1];
+            if (next && next.start <= c.end) {
+                return currentTime < next.start;
+            }
+            return currentTime <= c.end;
+        });
 
         // Update On-Video CC Overlay
         if (ccOverlayEl) {
@@ -2663,7 +2762,8 @@ if (window.WebexOfflineDB) {
 
             if (newIdx !== -1) {
                 const activeCue = subtitlesCues[newIdx];
-                const activeRow = listEl.querySelector(`.webex-transcript-cue[data-start="${activeCue.start}"]`);
+                const activeRow = listEl.querySelector(`.webex-transcript-cue[data-cue-index="${newIdx}"]`) ||
+                                  listEl.querySelector(`.webex-transcript-cue[data-start="${activeCue.start}"]`);
                 if (activeRow) {
                     activeRow.classList.add("is-active");
                     if (!isUserInteractingWithSubtitles || forceScroll) {
@@ -2765,7 +2865,76 @@ if (window.WebexOfflineDB) {
         } catch (_) {}
     }
 
-    function loadSubtitles(cues, sourceName = "") {
+    function buildApiWarningsBox(warnings, onDismiss) {
+        const box = document.createElement("div");
+        box.style.cssText = "background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.38); border-radius: 8px; padding: 9px 11px; font-size: 11.5px; color: #fde68a; line-height: 1.45;";
+
+        const header = document.createElement("div");
+        header.style.cssText = "display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 5px;";
+
+        const title = document.createElement("b");
+        title.style.cssText = "color: #fbbf24; font-size: 12px;";
+        title.textContent = warnings.length === 1
+            ? "⚠️ 1 chiave API esclusa automaticamente (trascrizione completata con le altre API senza sfasamenti)"
+            : `⚠️ ${warnings.length} chiavi API escluse automaticamente (trascrizione completata con le altre API senza sfasamenti)`;
+        header.appendChild(title);
+
+        const actions = document.createElement("div");
+        actions.style.cssText = "display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;";
+
+        const manageBtn = document.createElement("button");
+        manageBtn.type = "button";
+        manageBtn.className = "webex-subtitles-action-btn";
+        manageBtn.style.cssText = "padding: 2px 7px; font-size: 10.5px; background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;";
+        manageBtn.textContent = "🔑 Gestisci Chiavi";
+        manageBtn.onclick = () => {
+            if (typeof AITranscriber !== "undefined" && AITranscriber.promptForGroqApiKey) {
+                AITranscriber.promptForGroqApiKey();
+            }
+        };
+        actions.appendChild(manageBtn);
+
+        if (typeof onDismiss === "function") {
+            const closeBtn = document.createElement("button");
+            closeBtn.type = "button";
+            closeBtn.style.cssText = "background: transparent; border: none; color: #fbbf24; cursor: pointer; font-size: 13px; padding: 0 3px; line-height: 1;";
+            closeBtn.title = "Nascondi avviso";
+            closeBtn.textContent = "✕";
+            closeBtn.onclick = onDismiss;
+            actions.appendChild(closeBtn);
+        }
+
+        header.appendChild(actions);
+        box.appendChild(header);
+
+        const ul = document.createElement("ul");
+        ul.style.cssText = "margin: 0; padding-left: 16px; color: #fef3c7;";
+        warnings.forEach((w) => {
+            const li = document.createElement("li");
+            li.style.marginBottom = "2px";
+            li.textContent = `Chiave #${w.slotNumber} ("${w.slotName}" • ${w.maskedKey}): ${w.reason}`;
+            ul.appendChild(li);
+        });
+        box.appendChild(ul);
+        return box;
+    }
+
+    function renderSubtitlesApiWarnings(warnings) {
+        const container = document.getElementById("webex-subtitles-api-warnings");
+        if (!container) return;
+        container.replaceChildren();
+        if (!Array.isArray(warnings) || warnings.length === 0) {
+            container.style.display = "none";
+            return;
+        }
+        container.style.cssText = "display: block; padding: 8px 12px; border-bottom: 1px solid rgba(245, 158, 11, 0.25); background: rgba(15, 23, 42, 0.6);";
+        container.appendChild(buildApiWarningsBox(warnings, () => {
+            container.replaceChildren();
+            container.style.display = "none";
+        }));
+    }
+
+    function loadSubtitles(cues, sourceName = "", apiWarnings = null) {
         if (typeof cues === "string") {
             try { cues = JSON.parse(cues); } catch (_) {}
         }
@@ -2792,6 +2961,11 @@ if (window.WebexOfflineDB) {
         saveSubtitlesPermanently(recId, subtitlesCues);
 
         renderSubtitlesList();
+        if (Array.isArray(apiWarnings)) {
+            renderSubtitlesApiWarnings(apiWarnings);
+        } else if (!String(sourceName || "").includes("AI")) {
+            renderSubtitlesApiWarnings([]);
+        }
         showHUD(`Trascrizione caricata: ${sourceName || subtitlesCues.length + ' frasi'}`, "💬");
 
         const btnSub = document.getElementById("webex-action-subtitles");
@@ -2862,6 +3036,7 @@ if (window.WebexOfflineDB) {
         const btnQaSub = document.getElementById("webex-qa-subtitles");
         if (btnQaSub) btnQaSub.classList.remove("active");
 
+        renderSubtitlesApiWarnings([]);
         renderSubtitlesEmptyState();
         showHUD("Traccia sottotitoli eliminata", "🗑️");
 
@@ -2969,7 +3144,8 @@ if (window.WebexOfflineDB) {
             (cleanTitle && localStorage.getItem(`webex_subtitles_user_deleted_${cleanTitle}`) === "true") ||
             (normTitle && localStorage.getItem(`webex_subtitles_user_deleted_${normTitle}`) === "true")) {
             console.log("[PoliMiEnhancer] Subtitles explicitly deleted by user, showing empty state.");
-            renderSubtitlesEmptyState();
+            renderSubtitlesApiWarnings([]);
+        renderSubtitlesEmptyState();
             return false;
         }
 
@@ -3251,6 +3427,7 @@ if (window.WebexOfflineDB) {
         }
 
         // 7. If no server transcript exists: Render clean empty state
+        renderSubtitlesApiWarnings([]);
         renderSubtitlesEmptyState();
         return false;
     }
@@ -3260,7 +3437,62 @@ if (window.WebexOfflineDB) {
     // =========================================================================
     let isAITranscribing = false;
 
+    function isExtensionContextValid() {
+        try {
+            return Boolean(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id);
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function isContextInvalidatedError(err) {
+        if (!isExtensionContextValid()) return true;
+        const msg = String(err?.message || err || "");
+        return /context invalidated/i.test(msg);
+    }
+
+    function renderSubtitlesReloadRequiredState() {
+        const listEl = document.getElementById("webex-subtitles-cues-list");
+        if (!listEl) return;
+        listEl.replaceChildren();
+
+        const box = document.createElement("div");
+        box.className = "webex-subtitles-empty";
+
+        const iconD = document.createElement("div");
+        iconD.style.cssText = "font-size: 30px; margin-bottom: 8px;";
+        iconD.textContent = "🔄";
+
+        const titleB = document.createElement("b");
+        titleB.style.cssText = "color: #38bdf8; font-size: 14px;";
+        titleB.textContent = "Estensione Aggiornata — Ricarica la Pagina";
+
+        const descP = document.createElement("p");
+        descP.style.cssText = "font-size: 12px; color: #94a3b8; margin: 8px 0 16px 0; line-height: 1.5; max-width: 360px; margin-left: auto; margin-right: auto;";
+        descP.textContent = "L'estensione PoliMi Webex Enhancer è stata appena aggiornata o ricaricata. Ricarica questa scheda Webex (F5) per collegare la nuova versione e avviare la trascrizione.";
+
+        const reloadBtn = document.createElement("button");
+        reloadBtn.className = "webex-subtitles-action-btn active";
+        reloadBtn.id = "btn-reload-webex-tab";
+        reloadBtn.style.cssText = "padding: 8px 16px; background: #0284c7; color: #fff; font-weight: 700;";
+        reloadBtn.textContent = "🔄 Ricarica Pagina Webex Ora";
+        reloadBtn.onclick = () => window.location.reload();
+
+        box.appendChild(iconD);
+        box.appendChild(titleB);
+        box.appendChild(descP);
+        box.appendChild(reloadBtn);
+        listEl.appendChild(box);
+    }
+
     async function startAITranscription() {
+        if (!isExtensionContextValid()) {
+            initSubtitlesUI();
+            if (!isSubtitlesPanelOpen) toggleSubtitlesPanel(true);
+            renderSubtitlesReloadRequiredState();
+            showHUD("Estensione aggiornata: ricarica la pagina Webex (F5)", "🔄");
+            return;
+        }
         if (isAITranscribing) {
             showHUD("Trascrizione AI già in corso...", "⏳");
             return;
@@ -3341,6 +3573,7 @@ if (window.WebexOfflineDB) {
         }
 
         isAITranscribing = true;
+        renderSubtitlesApiWarnings([]);
 
         const listEl = document.getElementById("webex-subtitles-cues-list");
         if (listEl) {
@@ -3354,6 +3587,7 @@ if (window.WebexOfflineDB) {
                     </div>
                     <span id="ai-progress-pct" style="font-size: 12px; color: #cbd5e1; font-weight: 700;">0%</span>
                     <div style="font-size: 11px; color: #64748b; margin-top: 10px; margin-bottom: 15px;">💡 Elaborazione a blocchi di 3 min (&lt; 25 MB) • rispetto dei 20 req/min Free Tier</div>
+                    <div id="ai-progress-live-warnings" style="margin-bottom: 14px; text-align: left; display: none;"></div>
                     <button class="webex-subtitles-action-btn danger-btn" id="webex-subtitles-btn-stop-ai" style="margin: 0 auto; background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5;">
                         <span>🛑 Ferma Trascrizione AI</span>
                     </button>
@@ -3368,18 +3602,20 @@ if (window.WebexOfflineDB) {
                         if (typeof AITranscriber !== 'undefined' && AITranscriber.abort) {
                             AITranscriber.abort();
                         }
-                        renderSubtitlesEmptyState();
+                        renderSubtitlesApiWarnings([]);
+        renderSubtitlesEmptyState();
                         showHUD("Trascrizione AI interrotta.", "🛑");
                     };
                 }
             }, 50);
         }
 
-        const updateProgress = ({ stage, percent, detail }) => {
+        const updateProgress = ({ stage, percent, detail, warnings }) => {
             const bar = document.getElementById("ai-progress-bar");
             const pct = document.getElementById("ai-progress-pct");
             const det = document.getElementById("ai-progress-detail");
             const title = document.getElementById("ai-progress-title");
+            const liveWarnEl = document.getElementById("ai-progress-live-warnings");
             if (bar) bar.style.width = `${percent}%`;
             if (pct) pct.innerText = `${percent}%`;
             if (det) det.innerText = detail;
@@ -3388,6 +3624,11 @@ if (window.WebexOfflineDB) {
                 else if (stage === "decode" || stage === "resample") title.innerText = "2/3 Decodifica Digitale & Ricampionamento...";
                 else if (stage === "transcribing") title.innerText = "3/3 Riconoscimento Vocale AI (Whisper)...";
                 else if (stage === "complete") title.innerText = "Trascrizione Completata!";
+            }
+            if (liveWarnEl && Array.isArray(warnings) && warnings.length > 0) {
+                liveWarnEl.replaceChildren();
+                liveWarnEl.style.display = "block";
+                liveWarnEl.appendChild(buildApiWarningsBox(warnings, null));
             }
         };
 
@@ -3398,16 +3639,31 @@ if (window.WebexOfflineDB) {
 
             // 2. AI Transcription with word-level timestamps
             const cues = await AITranscriber.transcribeAudioTrack(audioData, updateProgress);
+            const runWarnings = (typeof AITranscriber.getLastRunWarnings === "function") ? AITranscriber.getLastRunWarnings() : [];
 
             if (cues && cues.length > 0) {
                 await saveSubtitlesPermanently(recId, cues, sanitizeWebexTitle(document.title || ""));
-                loadSubtitles(cues, "Trascrizione AI (Whisper Vocale)");
-                showHUD(`Trascrizione completata: ${cues.length} segmenti con parole sincronizzate!`, "✨");
+                loadSubtitles(cues, "Trascrizione AI (Whisper Vocale)", runWarnings);
+                if (runWarnings.length > 0) {
+                    showHUD(`Trascrizione completata (${cues.length} frasi) • ⚠️ ${runWarnings.length} chiave API esclusa!`, "⚠️");
+                } else {
+                    showHUD(`Trascrizione completata: ${cues.length} segmenti con parole sincronizzate!`, "✨");
+                }
             } else {
+                renderSubtitlesApiWarnings(runWarnings);
                 showHUD("Nessun parlato rilevato nella registrazione.", "⚠️");
                 renderSubtitlesList();
             }
         } catch (err) {
+            const errMsg = String(err?.message || "");
+            if (!isAITranscribing || errMsg.toLowerCase().includes("annullata")) {
+                return;
+            }
+            if (isContextInvalidatedError(err)) {
+                renderSubtitlesReloadRequiredState();
+                showHUD("Ricarica la pagina Webex (F5) per completare l'aggiornamento", "🔄");
+                return;
+            }
             console.error("[PoliMiEnhancer] AI Transcription error:", err);
             showHUD("Errore trascrizione: " + err.message, "❌");
             if (listEl) {
@@ -5495,7 +5751,7 @@ if (window.WebexOfflineDB) {
             <div class="webex-helper-panel" id="webex-helper-panel">
                 <div class="webex-helper-panel-header">
                     <div class="webex-helper-title">
-                        <img src="${chrome.runtime.getURL('images/logo32.png')}" style="width: 20px; height: 20px; border-radius: 5px;" onerror="this.style.display='none'">
+                        <img src="${chrome.runtime.getURL('images/logo32.png')}" alt="Logo" style="width: 20px; height: 20px; border-radius: 5px;">
                         <span>PoliMi Webex Enhancer</span>
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px;">
@@ -6978,14 +7234,35 @@ if (window.WebexOfflineDB) {
 
     window.addEventListener("resize", updateToolbarPosition);
 
-    console.log("[PoliMiEnhancer] v2.0 attivo!");
+    console.log("[PoliMiEnhancer] v2.0.15 attivo!");
 })();
 
 
-// Auto-sync settings from cloud (chrome.storage.sync)
+// Auto-sync settings from cloud (chrome.storage.sync) without overwriting local keys
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.sync) {
     chrome.storage.sync.get(["webex_groq_api_keys", "webex_student_email"], (res) => {
-        if (res.webex_groq_api_keys) localStorage.setItem("webex_groq_api_keys", res.webex_groq_api_keys);
-        if (res.webex_student_email) localStorage.setItem("webex_student_email", res.webex_student_email);
+        if (!res) return;
+        if (res.webex_groq_api_keys) {
+            let existingLocal = "";
+            try { existingLocal = (localStorage.getItem("webex_groq_api_keys") || "").trim(); } catch (_) {}
+            if (!existingLocal) {
+                if (chrome.storage.local) {
+                    chrome.storage.local.get(["webex_groq_api_keys"], (loc) => {
+                        if (!loc || !loc.webex_groq_api_keys) {
+                            try { localStorage.setItem("webex_groq_api_keys", res.webex_groq_api_keys); } catch (_) {}
+                        }
+                    });
+                } else {
+                    try { localStorage.setItem("webex_groq_api_keys", res.webex_groq_api_keys); } catch (_) {}
+                }
+            }
+        }
+        if (res.webex_student_email) {
+            try {
+                if (!localStorage.getItem("webex_student_email")) {
+                    localStorage.setItem("webex_student_email", res.webex_student_email);
+                }
+            } catch (_) {}
+        }
     });
 }

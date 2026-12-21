@@ -2324,7 +2324,8 @@ async function initOfflinePlayer() {
         const cuesToRender = filteredCues || offlineSubtitles;
 
         if (offlineSubtitles.length === 0) {
-            renderOfflineSubtitlesEmptyState();
+            renderOfflineApiWarnings([]);
+        renderOfflineSubtitlesEmptyState();
             return;
         }
 
@@ -2339,9 +2340,11 @@ async function initOfflinePlayer() {
         }
 
         offlineSubtitlesList.replaceChildren();
-        cuesToRender.forEach((cue) => {
+        cuesToRender.forEach((cue, idx) => {
+            const canonicalIdx = filteredCues ? offlineSubtitles.indexOf(cue) : idx;
             const row = document.createElement("div");
             row.className = "webex-transcript-cue";
+            row.dataset.cueIndex = String(canonicalIdx >= 0 ? canonicalIdx : idx);
             row.dataset.start = cue.start;
             row.dataset.end = cue.end;
 
@@ -2393,7 +2396,14 @@ async function initOfflinePlayer() {
     function updateOfflineSubtitlesHighlight(currentTime, forceScroll = false) {
         if (!offlineSubtitles || offlineSubtitles.length === 0) return;
 
-        const newIdx = offlineSubtitles.findIndex(c => currentTime >= c.start && currentTime <= c.end);
+        const newIdx = offlineSubtitles.findIndex((c, i) => {
+            if (currentTime < c.start) return false;
+            const next = offlineSubtitles[i + 1];
+            if (next && next.start <= c.end) {
+                return currentTime < next.start;
+            }
+            return currentTime <= c.end;
+        });
 
         if (offlineCCOverlay) {
             if (isOfflineCCOverlayEnabled && newIdx !== -1) {
@@ -2444,7 +2454,8 @@ async function initOfflinePlayer() {
 
             if (newIdx !== -1) {
                 const activeCue = offlineSubtitles[newIdx];
-                const activeRow = offlineSubtitlesList.querySelector(`.webex-transcript-cue[data-start="${activeCue.start}"]`);
+                const activeRow = offlineSubtitlesList.querySelector(`.webex-transcript-cue[data-cue-index="${newIdx}"]`) ||
+                                  offlineSubtitlesList.querySelector(`.webex-transcript-cue[data-start="${activeCue.start}"]`);
                 if (activeRow) {
                     activeRow.classList.add("is-active");
                     if (!isOfflineUserInteractingWithSubtitles || forceScroll) {
@@ -2477,7 +2488,76 @@ async function initOfflinePlayer() {
         }
     }
 
-    function loadOfflineSubtitles(cues, sourceName = "") {
+    function buildOfflineApiWarningsBox(warnings, onDismiss) {
+        const box = document.createElement("div");
+        box.style.cssText = "background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.38); border-radius: 8px; padding: 9px 11px; font-size: 11.5px; color: #fde68a; line-height: 1.45;";
+
+        const header = document.createElement("div");
+        header.style.cssText = "display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 5px;";
+
+        const title = document.createElement("b");
+        title.style.cssText = "color: #fbbf24; font-size: 12px;";
+        title.textContent = warnings.length === 1
+            ? "⚠️ 1 chiave API esclusa automaticamente (trascrizione completata con le altre API senza sfasamenti)"
+            : `⚠️ ${warnings.length} chiavi API escluse automaticamente (trascrizione completata con le altre API senza sfasamenti)`;
+        header.appendChild(title);
+
+        const actions = document.createElement("div");
+        actions.style.cssText = "display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;";
+
+        const manageBtn = document.createElement("button");
+        manageBtn.type = "button";
+        manageBtn.className = "webex-subtitles-action-btn";
+        manageBtn.style.cssText = "padding: 2px 7px; font-size: 10.5px; background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;";
+        manageBtn.textContent = "🔑 Gestisci Chiavi";
+        manageBtn.onclick = () => {
+            if (typeof AITranscriber !== "undefined" && AITranscriber.promptForGroqApiKey) {
+                AITranscriber.promptForGroqApiKey();
+            }
+        };
+        actions.appendChild(manageBtn);
+
+        if (typeof onDismiss === "function") {
+            const closeBtn = document.createElement("button");
+            closeBtn.type = "button";
+            closeBtn.style.cssText = "background: transparent; border: none; color: #fbbf24; cursor: pointer; font-size: 13px; padding: 0 3px; line-height: 1;";
+            closeBtn.title = "Nascondi avviso";
+            closeBtn.textContent = "✕";
+            closeBtn.onclick = onDismiss;
+            actions.appendChild(closeBtn);
+        }
+
+        header.appendChild(actions);
+        box.appendChild(header);
+
+        const ul = document.createElement("ul");
+        ul.style.cssText = "margin: 0; padding-left: 16px; color: #fef3c7;";
+        warnings.forEach((w) => {
+            const li = document.createElement("li");
+            li.style.marginBottom = "2px";
+            li.textContent = `Chiave #${w.slotNumber} ("${w.slotName}" • ${w.maskedKey}): ${w.reason}`;
+            ul.appendChild(li);
+        });
+        box.appendChild(ul);
+        return box;
+    }
+
+    function renderOfflineApiWarnings(warnings) {
+        const container = document.getElementById("offline-subtitles-api-warnings");
+        if (!container) return;
+        container.replaceChildren();
+        if (!Array.isArray(warnings) || warnings.length === 0) {
+            container.style.display = "none";
+            return;
+        }
+        container.style.cssText = "display: block; padding: 8px 12px; border-bottom: 1px solid rgba(245, 158, 11, 0.25); background: rgba(15, 23, 42, 0.6);";
+        container.appendChild(buildOfflineApiWarningsBox(warnings, () => {
+            container.replaceChildren();
+            container.style.display = "none";
+        }));
+    }
+
+    function loadOfflineSubtitles(cues, sourceName = "", apiWarnings = null) {
         if (typeof cues === "string") {
             try { cues = JSON.parse(cues); } catch (_) {}
         }
@@ -2499,6 +2579,11 @@ async function initOfflinePlayer() {
         }
 
         renderOfflineSubtitlesList();
+        if (Array.isArray(apiWarnings)) {
+            renderOfflineApiWarnings(apiWarnings);
+        } else if (!String(sourceName || "").includes("AI")) {
+            renderOfflineApiWarnings([]);
+        }
         showHUD(`Trascrizione caricata: ${sourceName || offlineSubtitles.length + ' frasi'}`, "💬");
 
         if (offlineActionSubtitlesBtn) offlineActionSubtitlesBtn.classList.toggle("active", !!isOfflineSubtitlesOpen);
@@ -2578,6 +2663,7 @@ async function initOfflinePlayer() {
         if (offlineActionSubtitlesBtn) offlineActionSubtitlesBtn.classList.remove("active");
         const btnQaSub = document.getElementById("offline-qa-subtitles");
         if (btnQaSub) btnQaSub.classList.remove("active");
+        renderOfflineApiWarnings([]);
         renderOfflineSubtitlesEmptyState();
         showHUD("Traccia sottotitoli eliminata definitivamente", "🗑️");
     }
@@ -2678,7 +2764,8 @@ async function initOfflinePlayer() {
             (cleanTitle && localStorage.getItem(`webex_subtitles_user_deleted_${cleanTitle}`) === "true") ||
             (normTitle && localStorage.getItem(`webex_subtitles_user_deleted_${normTitle}`) === "true")) {
             console.log("[WebexOffline] Subtitles explicitly deleted by user, showing empty state.");
-            renderOfflineSubtitlesEmptyState();
+            renderOfflineApiWarnings([]);
+        renderOfflineSubtitlesEmptyState();
             return;
         }
 
@@ -2764,6 +2851,7 @@ async function initOfflinePlayer() {
             }
         }
 
+        renderOfflineApiWarnings([]);
         renderOfflineSubtitlesEmptyState();
     }
 
@@ -2867,7 +2955,9 @@ async function initOfflinePlayer() {
                     <div style="width: 100%; height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; margin-bottom: 10px;">
                         <div id="offline-ai-bar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.3s ease;"></div>
                     </div>
-                    <span id="offline-ai-pct" style="font-size: 12px; color: #cbd5e1; font-weight: 700;">0%</span>                    <div style="font-size: 11px; color: #64748b; margin-top: 10px; margin-bottom: 15px;">💡 Elaborazione a blocchi di 3 min (&lt; 25 MB) • rispetto dei 20 req/min Free Tier</div>
+                    <span id="offline-ai-pct" style="font-size: 12px; color: #cbd5e1; font-weight: 700;">0%</span>
+                    <div style="font-size: 11px; color: #64748b; margin-top: 10px; margin-bottom: 15px;">💡 Elaborazione a blocchi di 3 min (&lt; 25 MB) • rispetto dei 20 req/min Free Tier</div>
+                    <div id="offline-ai-live-warnings" style="margin-bottom: 14px; text-align: left; display: none;"></div>
                     <button class="webex-subtitles-action-btn danger-btn" id="offline-btn-stop-ai" style="margin: 0 auto; background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 6px 12px;">
                         <span>🛑 Ferma Trascrizione AI</span>
                     </button>
@@ -2882,18 +2972,22 @@ async function initOfflinePlayer() {
                         if (typeof AITranscriber !== 'undefined' && AITranscriber.abort) {
                             AITranscriber.abort();
                         }
-                        renderOfflineSubtitlesEmptyState();
+                        renderOfflineApiWarnings([]);
+        renderOfflineSubtitlesEmptyState();
                         showHUD("Trascrizione AI interrotta.", "🛑");
                     };
                 }
             }, 50);
         }
 
-        const updateProgress = ({ stage, percent, detail }) => {
+        renderOfflineApiWarnings([]);
+
+        const updateProgress = ({ stage, percent, detail, warnings }) => {
             const bar = document.getElementById("offline-ai-bar");
             const pct = document.getElementById("offline-ai-pct");
             const det = document.getElementById("offline-ai-detail");
             const title = document.getElementById("offline-ai-title");
+            const liveWarnEl = document.getElementById("offline-ai-live-warnings");
             if (bar) bar.style.width = `${percent}%`;
             if (pct) pct.innerText = `${percent}%`;
             if (det) det.innerText = detail;
@@ -2903,12 +2997,18 @@ async function initOfflinePlayer() {
                 else if (stage === "transcribing") title.innerText = "3/3 Riconoscimento Vocale AI (Whisper)...";
                 else if (stage === "complete") title.innerText = "Trascrizione Completata!";
             }
+            if (liveWarnEl && Array.isArray(warnings) && warnings.length > 0) {
+                liveWarnEl.replaceChildren();
+                liveWarnEl.style.display = "block";
+                liveWarnEl.appendChild(buildOfflineApiWarningsBox(warnings, null));
+            }
         };
 
         try {
             // Extract digital audio from local video blob/file URL (ZERO MICROPHONE)
             const audioData = await AITranscriber.extractAudioTrackFromUrl(video.src, updateProgress);
             const cues = await AITranscriber.transcribeAudioTrack(audioData, updateProgress);
+            const runWarnings = (typeof AITranscriber.getLastRunWarnings === "function") ? AITranscriber.getLastRunWarnings() : [];
 
             if (cues && cues.length > 0) {
                 try {
@@ -2940,13 +3040,22 @@ async function initOfflinePlayer() {
                     }
                 }
 
-                loadOfflineSubtitles(cues, "Trascrizione AI (Whisper Vocale)");
-                showHUD(`Trascrizione completata: ${cues.length} frasi sincronizzate!`, "✨");
+                loadOfflineSubtitles(cues, "Trascrizione AI (Whisper Vocale)", runWarnings);
+                if (runWarnings.length > 0) {
+                    showHUD(`Trascrizione completata (${cues.length} frasi) • ⚠️ ${runWarnings.length} chiave API esclusa!`, "⚠️");
+                } else {
+                    showHUD(`Trascrizione completata: ${cues.length} frasi sincronizzate!`, "✨");
+                }
             } else {
+                renderOfflineApiWarnings(runWarnings);
                 showHUD("Nessun parlato rilevato nel file audio.", "⚠️");
                 renderOfflineSubtitlesList();
             }
         } catch (err) {
+            const errMsg = String(err?.message || "");
+            if (!isOfflineAITranscribing || errMsg.toLowerCase().includes("annullata")) {
+                return;
+            }
             console.error("[WebexOffline] AI transcription error:", err);
             showHUD("Errore trascrizione: " + err.message, "❌");
             if (offlineSubtitlesList) {
@@ -5042,7 +5151,8 @@ ${(c.text || "").trim()}
                 if (currentLectureId === msg.lectureId || (curNorm && msgNorm && (curNorm.includes(msgNorm) || msgNorm.includes(curNorm)))) {
                     offlineSubtitles = [];
                     activeCueIdx = -1;
-                    renderOfflineSubtitlesEmptyState();
+                    renderOfflineApiWarnings([]);
+        renderOfflineSubtitlesEmptyState();
                 }
             }
         });

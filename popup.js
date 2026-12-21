@@ -1,6 +1,23 @@
 // PoliMi Webex Enhancer - Popup Controller
 
 document.addEventListener("DOMContentLoaded", () => {
+    const headerLogo = document.querySelector(".header-logo");
+    if (headerLogo) {
+        headerLogo.addEventListener("error", () => {
+            headerLogo.style.display = "none";
+        });
+    }
+
+    const versionBadge = document.getElementById("popup-version-badge");
+    if (versionBadge && typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.getManifest === "function") {
+        try {
+            const manifest = chrome.runtime.getManifest();
+            if (manifest && manifest.version) {
+                versionBadge.textContent = `v${manifest.version}`;
+            }
+        } catch (_) {}
+    }
+
     const statusDot = document.getElementById("status-dot");
     const statusText = document.getElementById("status-text");
     const speedLabel = document.getElementById("speed-label");

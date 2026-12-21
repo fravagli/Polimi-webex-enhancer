@@ -57,6 +57,74 @@ if (chrome.storage && chrome.storage.local) {
 
 // Active background downloads (id -> { abortController, progress })
 const activeDownloads = new Map();
+// Active AI transcription requests (requestId -> { abortCtrl, runId })
+const activeTranscriptions = new Map();
+
+function parseDurationTokenToMs(val) {
+    if (val === null || val === undefined) return 0;
+    const str = String(val).trim();
+    if (!str) return 0;
+
+    // Pure numeric seconds (e.g. Retry-After: 6 or 6.5)
+    if (/^\d+(?:\.\d+)?$/.test(str)) {
+        return Math.ceil(parseFloat(str) * 1000);
+    }
+
+    // Compound Groq/Go durations like "1m12.5s", "450ms", "2h3m4s"
+    let totalMs = 0;
+    let matched = false;
+    const tokenRe = /(\d+(?:\.\d+)?)\s*(ms|h|m|s)/gi;
+    let m;
+    while ((m = tokenRe.exec(str)) !== null) {
+        matched = true;
+        const num = parseFloat(m[1]);
+        const unit = m[2].toLowerCase();
+        if (unit === "ms") totalMs += num;
+        else if (unit === "s") totalMs += num * 1000;
+        else if (unit === "m") totalMs += num * 60 * 1000;
+        else if (unit === "h") totalMs += num * 3600 * 1000;
+    }
+    if (matched) return Math.ceil(totalMs);
+
+    // HTTP-date format for Retry-After
+    const parsedDate = Date.parse(str);
+    if (!isNaN(parsedDate)) {
+        return Math.max(0, parsedDate - Date.now());
+    }
+    return 0;
+}
+
+function parseRetryAfterMs(headers, errText) {
+    if (headers && typeof headers.get === "function") {
+        const headerCandidates = [
+            headers.get("retry-after"),
+            headers.get("x-ratelimit-reset-requests"),
+            headers.get("x-ratelimit-reset-audio-seconds")
+        ];
+        for (const h of headerCandidates) {
+            const ms = parseDurationTokenToMs(h);
+            if (ms > 0) return ms;
+        }
+    }
+    if (errText) {
+        const msgMatch = String(errText).match(/try again in\s+([0-9a-zA-Z.\s]+?)(?:\.|,|$)/i);
+        if (msgMatch && msgMatch[1]) {
+            const ms = parseDurationTokenToMs(msgMatch[1]);
+            if (ms > 0) return ms;
+        }
+    }
+    return 0;
+}
+
+function base64ToWavBlob(b64) {
+    const binary = atob(b64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: "audio/wav" });
+}
 
 // Intercept video stream, audio, and MP4 network requests
 if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
@@ -735,13 +803,40 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     // 12. AI Audio Speech-to-Text Proxy (Bypassing Content Script CSP restrictions)
+    if (request.type === "ABORT_TRANSCRIPTION_API") {
+        let abortedCount = 0;
+        if (request.requestId && activeTranscriptions.has(request.requestId)) {
+            const entry = activeTranscriptions.get(request.requestId);
+            try { entry.abortCtrl.abort(); } catch (_) {}
+            activeTranscriptions.delete(request.requestId);
+            abortedCount++;
+        } else {
+            for (const [reqId, entry] of activeTranscriptions.entries()) {
+                if (!request.runId || entry.runId === request.runId) {
+                    try { entry.abortCtrl.abort(); } catch (_) {}
+                    activeTranscriptions.delete(reqId);
+                    abortedCount++;
+                }
+            }
+        }
+        sendResponse({ success: true, abortedCount });
+        return true;
+    }
+
     if (request.type === "TRANSCRIBE_AUDIO_API") {
         (async () => {
+            const reqId = request.requestId || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+            const runId = request.runId || "";
+            const abortCtrl = new AbortController();
+            activeTranscriptions.set(reqId, { abortCtrl, runId });
+            const t0 = Date.now();
+            let usedModel = request.model || "whisper-large-v3-turbo";
+            let fallbackUsed = false;
+
             try {
                 let wavBlob = null;
                 if (request.audioBase64) {
-                    const response = await fetch(`data:audio/wav;base64,${request.audioBase64}`);
-                    wavBlob = await response.blob();
+                    wavBlob = base64ToWavBlob(request.audioBase64);
                 } else if (request.audioArrayBuffer && request.audioArrayBuffer.byteLength > 0) {
                     wavBlob = new Blob([request.audioArrayBuffer], { type: "audio/wav" });
                 } else if (request.audioArrayBuffer && typeof request.audioArrayBuffer === "object") {
@@ -752,12 +847,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 }
 
                 if (!wavBlob || wavBlob.size === 0) {
-                    sendResponse({ success: false, error: "Nessun blocco audio valido ricevuto per la trascrizione" });
+                    sendResponse({
+                        success: false,
+                        status: 400,
+                        error: "Nessun blocco audio valido ricevuto per la trascrizione",
+                        retryAfterMs: 0,
+                        meta: { usedModel, fallbackUsed, durationMs: Date.now() - t0 }
+                    });
                     return;
                 }
 
                 const cleanKey = (request.apiKey || "").trim();
-                let model = request.model || "whisper-large-v3-turbo";
 
                 async function sendGroqRequest(targetModel) {
                     const formData = new FormData();
@@ -765,6 +865,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     formData.append("model", targetModel);
                     formData.append("response_format", "verbose_json");
                     formData.append("language", request.language || "it");
+                    formData.append("temperature", "0");
                     formData.append("timestamp_granularities[]", "word");
                     formData.append("timestamp_granularities[]", "segment");
                     if (request.prompt) formData.append("prompt", request.prompt);
@@ -774,11 +875,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         headers: {
                             "Authorization": `Bearer ${cleanKey}`
                         },
-                        body: formData
+                        body: formData,
+                        signal: abortCtrl.signal
                     });
                 }
 
-                let res = await sendGroqRequest(model);
+                let res = await sendGroqRequest(usedModel);
 
                 // Fallback to whisper-large-v3 if whisper-large-v3-turbo is unavailable
                 if (!res.ok && res.status === 400) {
@@ -790,9 +892,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
                     if (testJson && testJson.error?.message && testJson.error.message.includes("model")) {
                         console.warn("[Background] Model turbo not supported, trying whisper-large-v3...");
-                        res = await sendGroqRequest("whisper-large-v3");
+                        usedModel = "whisper-large-v3";
+                        fallbackUsed = true;
+                        res = await sendGroqRequest(usedModel);
                     }
                 }
+
+                const durationMs = Date.now() - t0;
 
                 if (!res.ok) {
                     let errDetail = "";
@@ -802,16 +908,47 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     } catch (_) {
                         errDetail = await res.text();
                     }
+                    const retryAfterMs = parseRetryAfterMs(res.headers, errDetail);
                     console.warn(`[Background] Groq Whisper API error (${res.status}):`, errDetail);
-                    sendResponse({ success: false, status: res.status, error: errDetail });
+                    sendResponse({
+                        success: false,
+                        status: res.status,
+                        error: errDetail,
+                        retryAfterMs,
+                        meta: { usedModel, fallbackUsed, durationMs }
+                    });
                     return;
                 }
 
                 const data = await res.json();
-                sendResponse({ success: true, data });
+                sendResponse({
+                    success: true,
+                    data,
+                    meta: { usedModel, fallbackUsed, status: res.status, durationMs }
+                });
             } catch (err) {
+                const durationMs = Date.now() - t0;
+                if (err && err.name === "AbortError") {
+                    sendResponse({
+                        success: false,
+                        aborted: true,
+                        status: 0,
+                        error: "Richiesta annullata",
+                        retryAfterMs: 0,
+                        meta: { usedModel, fallbackUsed, durationMs }
+                    });
+                    return;
+                }
                 console.warn("[Background] TRANSCRIBE_AUDIO_API error:", err);
-                sendResponse({ success: false, error: err.message });
+                sendResponse({
+                    success: false,
+                    status: 0,
+                    error: err ? err.message : "Errore sconosciuto",
+                    retryAfterMs: 0,
+                    meta: { usedModel, fallbackUsed, durationMs }
+                });
+            } finally {
+                activeTranscriptions.delete(reqId);
             }
         })();
         return true;

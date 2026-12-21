@@ -10,7 +10,7 @@
   <a href="https://chromewebstore.google.com/detail/polimi-webex-enhancer/clnnpniohjimgjljjpomnkbldbfoboho" target="_blank">
     <img src="https://img.shields.io/badge/Aggiungi_a_Chrome-Gratis-00E676?style=for-the-badge&logo=googlechrome&logoColor=black" alt="Aggiungi a Chrome" height="36">
   </a>
-  <img src="https://img.shields.io/badge/Versione-2.0.12-38BDF8?style=for-the-badge" alt="Versione v2.0.12" height="36">
+  <img src="https://img.shields.io/badge/Versione-2.0.15-38BDF8?style=for-the-badge" alt="Versione v2.0.15" height="36">
   <img src="https://img.shields.io/badge/Manifest-V3-10B981?style=for-the-badge" alt="Manifest V3" height="36">
   <img src="https://img.shields.io/badge/Licenza-GPL--3.0-a855f7?style=for-the-badge" alt="Licenza GPL-3.0" height="36">
 </p>
